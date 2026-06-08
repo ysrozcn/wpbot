@@ -1,23 +1,25 @@
 import makeWASocket, {
   useMultiFileAuthState,
-  DisconnectReason,
   fetchLatestBaileysVersion,
+  DisconnectReason,
+  Browsers,
   WASocket,
   proto,
 } from '@whiskeysockets/baileys'
 import { Boom } from '@hapi/boom'
 import pino from 'pino'
+import fs from 'fs'
+import QRCode from 'qrcode'
 import { TRIGGER_WORDS, NOT_TRIGGER_WORDS, RESPONSE_MESSAGE } from './config'
 
 const AUTH_DIR = process.env.AUTH_DIR || './auth_state'
-const PHONE_NUMBER = (process.env.PHONE_NUMBER || '').replace(/\D/g, '')
 const GROUP_JID = process.env.GROUP_JID || ''
 
 export type BotState = {
   active: boolean
   connected: boolean
   authenticated: boolean
-  pairingCode: string | null
+  qrDataUrl: string | null
   groupJid: string
   groups: Record<string, string>
 }
@@ -26,7 +28,7 @@ const state: BotState = {
   active: false,
   connected: false,
   authenticated: false,
-  pairingCode: null,
+  qrDataUrl: null,
   groupJid: GROUP_JID,
   groups: {},
 }
@@ -74,41 +76,31 @@ export async function connect(): Promise<void> {
   sock = makeWASocket({
     version,
     auth: authState,
-    printQRInTerminal: false,
+    printQRInTerminal: true,
     logger,
     generateHighQualityLinkPreview: false,
-    browser: ['WP Bot', 'Chrome', '1.0.0'],
+    defaultQueryTimeoutMs: undefined,
+    browser: Browsers.macOS('Google Chrome'),
   })
 
   sock.ev.on('creds.update', saveCreds)
 
-  // Request pairing code if not yet registered
-  if (!authState.creds.registered) {
-    if (!PHONE_NUMBER) {
-      console.log('PHONE_NUMBER env var not set — pairing code unavailable')
-    } else {
-      // Give the socket a moment to initialize
-      await new Promise(r => setTimeout(r, 3000))
-      try {
-        const code = await sock.requestPairingCode(PHONE_NUMBER)
-        state.pairingCode = code
-        console.log(`Pairing code: ${code}`)
-      } catch (e) {
-        console.error('Failed to get pairing code:', e)
-      }
-    }
-  }
-
   sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect } = update
+    const { qr, connection, lastDisconnect } = update
+
+    if (qr) {
+      try {
+        state.qrDataUrl = await QRCode.toDataURL(qr)
+        console.log('QR code ready — scan with WhatsApp')
+      } catch {}
+    }
 
     if (connection === 'open') {
       state.connected = true
       state.authenticated = true
-      state.pairingCode = null
+      state.qrDataUrl = null
       console.log('WhatsApp connected')
 
-      // Fetch groups list so user can pick the right JID from the UI
       try {
         await new Promise(r => setTimeout(r, 2000))
         const groups = await sock!.groupFetchAllParticipating()
@@ -121,35 +113,41 @@ export async function connect(): Promise<void> {
 
     if (connection === 'close') {
       state.connected = false
-      const code = (lastDisconnect?.error as Boom)?.output?.statusCode
-      const shouldReconnect = code !== DisconnectReason.loggedOut
-      console.log(`Connection closed (code ${code}), reconnect: ${shouldReconnect}`)
-      if (shouldReconnect) {
-        setTimeout(connect, 3000)
-      } else {
-        state.authenticated = false
-        state.pairingCode = null
+      state.authenticated = false
+      const errorCode = (lastDisconnect?.error as Boom)?.output?.statusCode
+      console.log(`Connection closed (code ${errorCode})`)
+
+      if (errorCode === DisconnectReason.loggedOut) {
+        // Explicit logout — clear everything and get a fresh QR
+        try { fs.rmSync(AUTH_DIR, { recursive: true, force: true }) } catch {}
       }
+      // All other cases (network drop, timeout, etc.) keep creds.json and reconnect
+
+      setTimeout(connect, 3000)
     }
   })
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    console.log(`[msg] type=${type} count=${messages.length} active=${state.active}`)
     if (type !== 'notify' || !state.active) return
 
     for (const msg of messages) {
-      if (!msg.message || msg.key.fromMe) continue
-
-      const jid = msg.key.remoteJid
-      if (!jid || !jid.endsWith('@g.us')) continue
-      if (GROUP_JID && jid !== GROUP_JID) continue
-
+      const jid = msg.key.remoteJid ?? '?'
       const text = getMessageText(msg)
-      if (!text || !shouldRespond(text)) continue
+      console.log(`[msg] jid=${jid} fromMe=${msg.key.fromMe} text="${text}"`)
 
+      if (!msg.message) { console.log('[skip] no message content'); continue }
+      if (!jid.endsWith('@g.us')) { console.log(`[skip] not a group: ${jid}`); continue }
+      if (GROUP_JID && jid !== GROUP_JID) { console.log(`[skip] wrong group. got=${jid} want=${GROUP_JID}`); continue }
+      if (!text) { console.log('[skip] empty text'); continue }
+      if (!shouldRespond(text)) { console.log(`[skip] no trigger match: "${text}"`); continue }
+
+      console.log(`[send] responding to: "${text}"`)
       try {
         await sock!.sendMessage(jid, { text: RESPONSE_MESSAGE })
+        console.log('[send] sent ok')
       } catch (e) {
-        console.error('Failed to send message:', e)
+        console.error('[send] failed:', e)
       }
     }
   })

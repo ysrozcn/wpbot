@@ -67,17 +67,16 @@
     .toggle-btn.activate   { background: #16a34a; color: #fff; }
     .toggle-btn.deactivate { background: #dc2626; color: #fff; }
 
-    .pairing-box {
-      background: #0f1117;
-      border: 1px dashed #4f46e5;
-      border-radius: 10px;
-      padding: 20px;
+    .qr-box {
+      background: #fff;
+      border-radius: 12px;
+      padding: 16px;
       text-align: center;
       margin-top: 24px;
+      display: inline-block;
     }
-    .pairing-box .title { font-size: 0.8rem; color: #818cf8; margin-bottom: 10px; }
-    .pairing-code { font-size: 2rem; font-weight: 700; letter-spacing: 0.15em; color: #a5b4fc; font-family: monospace; }
-    .pairing-hint { font-size: 0.75rem; color: #64748b; margin-top: 8px; }
+    .qr-box img { display: block; width: 200px; height: 200px; }
+    .qr-hint { font-size: 0.75rem; color: #64748b; margin-top: 12px; text-align: center; }
 
     .groups-box {
       margin-top: 24px;
@@ -139,12 +138,11 @@
 
     <button id="toggle-btn" class="toggle-btn activate" disabled onclick="toggle()">Loading…</button>
 
-    <div id="pairing-section" style="display:none">
-      <div class="pairing-box">
-        <div class="title">PAIRING CODE</div>
-        <div class="pairing-code" id="pairing-code">—</div>
-        <div class="pairing-hint">WhatsApp → Linked Devices → Link a Device → Link with phone number instead</div>
+    <div id="qr-section" style="display:none; text-align:center">
+      <div class="qr-box">
+        <img id="qr-img" src="" alt="QR Code">
       </div>
+      <div class="qr-hint">WhatsApp → Ayarlar → Bağlantılı Cihazlar → Cihaz Bağla → Kamerayı QR'a tut</div>
     </div>
 
     <div id="groups-section" style="display:none">
@@ -183,8 +181,8 @@
       const botBadge  = document.getElementById('bot-badge')
       const groupBadge = document.getElementById('group-badge')
       const btn = document.getElementById('toggle-btn')
-      const pairingSection = document.getElementById('pairing-section')
-      const pairingCode = document.getElementById('pairing-code')
+      const qrSection = document.getElementById('qr-section')
+      const qrImg = document.getElementById('qr-img')
       const groupsSection = document.getElementById('groups-section')
       const groupsList = document.getElementById('groups-list')
       const noGroupHint = document.getElementById('no-group-hint')
@@ -228,12 +226,12 @@
         btn.className = 'toggle-btn activate'
       }
 
-      // Pairing code section
-      if (data.pairingCode) {
-        pairingSection.style.display = 'block'
-        pairingCode.textContent = data.pairingCode
+      // QR section
+      if (data.qrDataUrl) {
+        qrSection.style.display = 'block'
+        qrImg.src = data.qrDataUrl
       } else {
-        pairingSection.style.display = 'none'
+        qrSection.style.display = 'none'
       }
 
       // Groups list (only show when authenticated and group JID not configured)
@@ -250,7 +248,6 @@
         groupsSection.style.display = 'none'
       }
 
-      // No group hint
       noGroupHint.style.display = (data.authenticated && !data.groupJid) ? 'block' : 'none'
     }
 
