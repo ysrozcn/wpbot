@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WP Bot</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3148;
+      border-radius: 16px;
+      padding: 40px;
+      width: 100%;
+      max-width: 480px;
+    }
+
+    h1 { font-size: 1.4rem; font-weight: 600; margin-bottom: 32px; color: #f1f5f9; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .label { font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em; }
+
+    .badge {
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 20px;
+    }
+    .badge.green  { background: #14532d; color: #4ade80; }
+    .badge.red    { background: #4c0519; color: #f87171; }
+    .badge.yellow { background: #451a03; color: #fbbf24; }
+    .badge.grey   { background: #1e293b; color: #64748b; }
+
+    .divider { border: none; border-top: 1px solid #2d3148; margin: 24px 0; }
+
+    .toggle-btn {
+      width: 100%;
+      padding: 16px;
+      border: none;
+      border-radius: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+      margin-top: 8px;
+    }
+    .toggle-btn:hover { opacity: 0.85; }
+    .toggle-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .toggle-btn.activate   { background: #16a34a; color: #fff; }
+    .toggle-btn.deactivate { background: #dc2626; color: #fff; }
+
+    .pairing-box {
+      background: #0f1117;
+      border: 1px dashed #4f46e5;
+      border-radius: 10px;
+      padding: 20px;
+      text-align: center;
+      margin-top: 24px;
+    }
+    .pairing-box .title { font-size: 0.8rem; color: #818cf8; margin-bottom: 10px; }
+    .pairing-code { font-size: 2rem; font-weight: 700; letter-spacing: 0.15em; color: #a5b4fc; font-family: monospace; }
+    .pairing-hint { font-size: 0.75rem; color: #64748b; margin-top: 8px; }
+
+    .groups-box {
+      margin-top: 24px;
+    }
+    .groups-box .title { font-size: 0.8rem; color: #94a3b8; margin-bottom: 12px; }
+    .group-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #0f1117;
+      border: 1px solid #2d3148;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      font-size: 0.85rem;
+    }
+    .group-name { color: #e2e8f0; }
+    .copy-btn {
+      font-size: 0.7rem;
+      padding: 4px 10px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      color: #94a3b8;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #334155; color: #e2e8f0; }
+
+    .no-group-hint {
+      font-size: 0.75rem;
+      color: #f59e0b;
+      margin-top: 16px;
+      padding: 10px 14px;
+      background: #451a03;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>WP Bot</h1>
+
+    <div class="row">
+      <span class="label">WhatsApp</span>
+      <span id="conn-badge" class="badge grey">Loading…</span>
+    </div>
+
+    <div class="row">
+      <span class="label">Bot status</span>
+      <span id="bot-badge" class="badge grey">Loading…</span>
+    </div>
+
+    <div class="row">
+      <span class="label">Group</span>
+      <span id="group-badge" class="badge grey">—</span>
+    </div>
+
+    <hr class="divider">
+
+    <button id="toggle-btn" class="toggle-btn activate" disabled onclick="toggle()">Loading…</button>
+
+    <div id="pairing-section" style="display:none">
+      <div class="pairing-box">
+        <div class="title">PAIRING CODE</div>
+        <div class="pairing-code" id="pairing-code">—</div>
+        <div class="pairing-hint">WhatsApp → Linked Devices → Link a Device → Link with phone number instead</div>
+      </div>
+    </div>
+
+    <div id="groups-section" style="display:none">
+      <div class="groups-box">
+        <div class="title">COPY THE GROUP JID BELOW AND SET IT AS <code>GROUP_JID</code> ENV VAR</div>
+        <div id="groups-list"></div>
+      </div>
+    </div>
+
+    <div id="no-group-hint" style="display:none" class="no-group-hint">
+      GROUP_JID not set — bot will respond in all groups. Set the env var to target a specific group.
+    </div>
+  </div>
+
+  <script>
+    let currentActive = false
+
+    async function toggle() {
+      const btn = document.getElementById('toggle-btn')
+      btn.disabled = true
+      const endpoint = currentActive ? '/api/deactivate' : '/api/activate'
+      await fetch(endpoint, { method: 'POST' })
+      await refresh()
+    }
+
+    async function refresh() {
+      let data
+      try {
+        const res = await fetch('/api/status')
+        data = await res.json()
+      } catch {
+        return
+      }
+
+      const connBadge = document.getElementById('conn-badge')
+      const botBadge  = document.getElementById('bot-badge')
+      const groupBadge = document.getElementById('group-badge')
+      const btn = document.getElementById('toggle-btn')
+      const pairingSection = document.getElementById('pairing-section')
+      const pairingCode = document.getElementById('pairing-code')
+      const groupsSection = document.getElementById('groups-section')
+      const groupsList = document.getElementById('groups-list')
+      const noGroupHint = document.getElementById('no-group-hint')
+
+      // Connection badge
+      if (data.connected) {
+        connBadge.textContent = 'Connected'
+        connBadge.className = 'badge green'
+      } else if (data.pairingCode) {
+        connBadge.textContent = 'Awaiting pairing'
+        connBadge.className = 'badge yellow'
+      } else {
+        connBadge.textContent = 'Disconnected'
+        connBadge.className = 'badge red'
+      }
+
+      // Bot badge
+      if (data.active) {
+        botBadge.textContent = 'Active'
+        botBadge.className = 'badge green'
+      } else {
+        botBadge.textContent = 'Inactive'
+        botBadge.className = 'badge red'
+      }
+
+      // Group badge
+      const groupName = data.groupJid
+        ? (data.groups[data.groupJid] || data.groupJid)
+        : 'Not set'
+      groupBadge.textContent = groupName
+      groupBadge.className = data.groupJid ? 'badge green' : 'badge yellow'
+
+      // Toggle button
+      currentActive = data.active
+      btn.disabled = !data.connected
+      if (data.active) {
+        btn.textContent = 'Deactivate'
+        btn.className = 'toggle-btn deactivate'
+      } else {
+        btn.textContent = 'Activate'
+        btn.className = 'toggle-btn activate'
+      }
+
+      // Pairing code section
+      if (data.pairingCode) {
+        pairingSection.style.display = 'block'
+        pairingCode.textContent = data.pairingCode
+      } else {
+        pairingSection.style.display = 'none'
+      }
+
+      // Groups list (only show when authenticated and group JID not configured)
+      if (data.authenticated && !data.groupJid && Object.keys(data.groups).length > 0) {
+        groupsSection.style.display = 'block'
+        groupsList.innerHTML = Object.entries(data.groups)
+          .map(([jid, name]) => `
+            <div class="group-item">
+              <span class="group-name">${name}</span>
+              <button class="copy-btn" onclick="copyJid('${jid}', this)">Copy JID</button>
+            </div>`)
+          .join('')
+      } else {
+        groupsSection.style.display = 'none'
+      }
+
+      // No group hint
+      noGroupHint.style.display = (data.authenticated && !data.groupJid) ? 'block' : 'none'
+    }
+
+    function copyJid(jid, btn) {
+      navigator.clipboard.writeText(jid)
+      btn.textContent = 'Copied!'
+      setTimeout(() => { btn.textContent = 'Copy JID' }, 1500)
+    }
+
+    refresh()
+    setInterval(refresh, 2000)
+  </script>
+</body>
+</html>
